@@ -1,0 +1,244 @@
+#!/bin/bash
+# Deploys the "transcribe" demo app for a troubleshooting exercise.
+# Runs as the Killercoda background script. Needs only kubectl and a kubeconfig.
+# DONE_FILE marks that setup finished (the foreground script waits for it).
+set -euo pipefail
+DONE_FILE="${DONE_FILE:-/tmp/.lab-ready}"
+NS=transcribe
+
+# On Killercoda, wait until the API server answers before applying.
+for _ in $(seq 1 60); do kubectl get --raw /readyz >/dev/null 2>&1 && break; sleep 2; done
+
+kubectl apply -f - <<'YAML'
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: transcribe
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-code
+  namespace: transcribe
+data:
+  resp.py: |
+    # Minimal Redis client: send one command, read the first reply line.
+    import socket
+    def call(host, *args, timeout=3):
+        parts = [str(a) for a in args]
+        msg = "*%d\r\n" % len(parts) + "".join("$%d\r\n%s\r\n" % (len(p), p) for p in parts)
+        with socket.create_connection((host, 6379), timeout=timeout) as s:
+            s.sendall(msg.encode())
+            line = s.makefile("rb").readline().decode().strip()
+        if not line or line[0] == "-":
+            raise RuntimeError("redis error: %r" % line)
+        return line[1:]
+  api.py: |
+    import json, os, sys
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    sys.path.insert(0, "/app")
+    import resp
+    HOST = os.environ.get("REDIS_HOST")
+    if not HOST:
+        print("FATAL: REDIS_HOST is not set, cannot reach the job queue", file=sys.stderr, flush=True)
+        sys.exit(1)
+    class H(BaseHTTPRequestHandler):
+        def _send(self, code, body):
+            data = json.dumps(body).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+        def do_GET(self):
+            try:
+                if self.path == "/healthz":
+                    return self._send(200, {"redis": resp.call(HOST, "PING")})
+                if self.path == "/api/status":
+                    return self._send(200, {"queued": int(resp.call(HOST, "LLEN", "jobs")),
+                                            "done": int(resp.call(HOST, "INCRBY", "done", 0))})
+                self._send(404, {"error": "not found"})
+            except Exception as e:
+                self._send(503, {"error": str(e)})
+        def do_POST(self):
+            if self.path != "/api/jobs":
+                return self._send(404, {"error": "not found"})
+            try:
+                self._send(202, {"queued": int(resp.call(HOST, "LPUSH", "jobs", "audio.wav"))})
+            except Exception as e:
+                self._send(503, {"error": str(e)})
+    print("api listening on :8080, queue at %s" % HOST, flush=True)
+    ThreadingHTTPServer(("", 8080), H).serve_forever()
+  worker.py: |
+    import os, sys, time
+    sys.path.insert(0, "/app")
+    import resp
+    HOST = os.environ["REDIS_HOST"]
+    MB = int(os.environ.get("MODEL_MB", "96"))
+    print("loading speech model (%d MB)" % MB, flush=True)
+    model = b"m" * (MB << 20)
+    print("model loaded, waiting for jobs", flush=True)
+    while True:
+        try:
+            if resp.call(HOST, "BRPOP", "jobs", 5, timeout=10) != "-1":
+                time.sleep(1)
+                resp.call(HOST, "INCR", "done")
+                print("job done", flush=True)
+        except Exception as e:
+            print("queue error: %s" % e, flush=True)
+            time.sleep(2)
+  nginx.conf: |
+    server {
+      listen 80;
+      location = /health { return 200 "ok\n"; }
+      location /api/ { proxy_pass http://api:8080; }
+      location = / {
+        default_type text/html;
+        return 200 '<h1>Transcribe</h1><p>Upload audio, get text. Status: <a href="/api/status">/api/status</a></p>\n';
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  namespace: transcribe
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: redis}}
+  template:
+    metadata: {labels: {app: redis}}
+    spec:
+      containers:
+      - name: redis
+        image: redis:7.4-alpine
+        ports: [{containerPort: 6379}]
+        resources:
+          requests: {cpu: 50m, memory: 32Mi}
+          limits: {memory: 128Mi}
+        readinessProbe:
+          exec: {command: [redis-cli, ping]}
+          periodSeconds: 5
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: transcribe
+spec:
+  selector: {app: redis}
+  ports: [{port: 6379, targetPort: 6379}]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: api-config
+  namespace: transcribe
+data:
+  REDIS_HOSTNAME: redis
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  namespace: transcribe
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: api}}
+  template:
+    metadata: {labels: {app: api}}
+    spec:
+      containers:
+      - name: api
+        image: python:3.12-alpine
+        command: [python, -u, /app/api.py]
+        envFrom: [{configMapRef: {name: api-config}}]
+        ports: [{containerPort: 8080}]
+        volumeMounts: [{name: code, mountPath: /app}]
+        resources:
+          requests: {cpu: 50m, memory: 64Mi}
+          limits: {memory: 128Mi}
+        readinessProbe:
+          httpGet: {path: /healthz, port: 8080}
+          periodSeconds: 5
+      volumes: [{name: code, configMap: {name: app-code}}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+  namespace: transcribe
+spec:
+  selector: {app: api-server}
+  ports: [{port: 8080, targetPort: 8080}]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: worker-config
+  namespace: transcribe
+data:
+  REDIS_HOST: redis
+  MODEL_MB: "96"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  namespace: transcribe
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: worker}}
+  template:
+    metadata: {labels: {app: worker}}
+    spec:
+      containers:
+      - name: worker
+        image: python:3.12-alpine
+        command: [python, -u, /app/worker.py]
+        envFrom: [{configMapRef: {name: worker-config}}]
+        volumeMounts: [{name: code, mountPath: /app}]
+        resources:
+          requests: {cpu: 50m, memory: 64Mi}
+          limits: {memory: 64Mi}
+      volumes: [{name: code, configMap: {name: app-code}}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  namespace: transcribe
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: frontend}}
+  template:
+    metadata: {labels: {app: frontend}}
+    spec:
+      containers:
+      - name: nginx
+        image: nginx:1.27-alpine
+        ports: [{containerPort: 80}]
+        volumeMounts: [{name: conf, mountPath: /etc/nginx/conf.d}]
+        resources:
+          requests: {cpu: 50m, memory: 32Mi}
+          limits: {memory: 128Mi}
+        readinessProbe:
+          httpGet: {path: /healthz, port: 80}
+          periodSeconds: 5
+      volumes:
+      - name: conf
+        configMap: {name: app-code, items: [{key: nginx.conf, path: default.conf}]}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  namespace: transcribe
+spec:
+  type: NodePort
+  selector: {app: frontend}
+  ports: [{port: 80, targetPort: 80, nodePort: 30080}]
+YAML
+
+kubectl config set-context --current --namespace="$NS" >/dev/null 2>&1 || true
+touch "$DONE_FILE"

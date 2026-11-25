@@ -1,0 +1,24 @@
+{
+  "title": "Troubleshooting: the transcribe app",
+  "description": "A small app on Kubernetes is broken. Find out why and fix it with kubectl.",
+  "details": {
+    "intro": {
+      "text": "intro/text.md",
+      "background": "setup.sh",
+      "foreground": "intro/foreground.sh"
+    },
+    "steps": [
+      {
+        "title": "Make the app work",
+        "text": "step1/text.md",
+        "verify": "step1/verify.sh"
+      }
+    ],
+    "finish": {
+      "text": "finish/text.md"
+    }
+  },
+  "backend": {
+    "imageid": "kubernetes-kubeadm-1node"
+  }
+}
