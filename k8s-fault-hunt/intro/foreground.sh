@@ -1,5 +1,2 @@
 #!/bin/bash
-echo "Setting up the app, this takes about a minute..."
-while [ ! -f /tmp/.lab-ready ]; do sleep 2; done
-clear
-echo "Ready. The app runs in the namespace 'transcribe' (already your default)."
+echo "Warm-up: this cluster is still empty. Set up the terminal the way you like it."

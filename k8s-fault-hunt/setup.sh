@@ -1,6 +1,6 @@
 #!/bin/bash
 # Deploys the "transcribe" demo app for a troubleshooting exercise.
-# Runs as the Killercoda background script. Needs only kubectl and a kubeconfig.
+# Runs as the background script of the task step, after the warm-up. Needs only kubectl and a kubeconfig.
 # DONE_FILE marks that setup finished (the foreground script waits for it).
 set -euo pipefail
 DONE_FILE="${DONE_FILE:-/tmp/.lab-ready}"

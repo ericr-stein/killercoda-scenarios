@@ -1,14 +1,11 @@
-# The transcribe app
+# Warm-up
 
-You have a one-node Kubernetes cluster and a terminal with `kubectl`.
+You have a one-node Kubernetes cluster and a terminal with `kubectl`. Nothing is deployed yet.
 
-A small app runs in the namespace `transcribe`:
+Take a few minutes to get comfortable. Nothing here is scored.
 
-- `frontend`: nginx. It serves the web page and passes `/api/` on to the API.
-- `api`: a small Python service. It puts transcription jobs on a queue.
-- `redis`: the queue.
-- `worker`: takes jobs from the queue and "transcribes" them.
+- Check that the keyboard types what you expect: `|`, `~`, `{`, `[`, `$`.
+- Set up what you normally use, for example `alias k=kubectl` and `source <(kubectl completion bash)`.
+- Look around: `kubectl get nodes`, `kubectl get pods -A`.
 
-Users report that the app does not work.
-
-Wait until the terminal says `Ready`, then start.
+When you're ready, press `Start`. That deploys the app for the task.
