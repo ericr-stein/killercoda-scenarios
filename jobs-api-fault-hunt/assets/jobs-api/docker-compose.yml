@@ -1,0 +1,35 @@
+name: jobs-api
+services:
+  api:
+    build: .
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    environment:
+      DB_PATH: /srv/jobs/data/jobs.db
+    volumes:
+      - ./:/srv/jobs          # code from this folder, so edits apply after a restart
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    restart: unless-stopped
+
+  worker:
+    build: .
+    command: python -m app.worker
+    environment:
+      DB_PATH: /srv/jobs/data/jobs.db
+      WORKER_THREADS: "3"
+      MAX_ATTEMPTS: "3"
+      LLM_TIMEOUT_SECONDS: "5"
+      FAKE_LLM_LATENCY_SECONDS: "1"
+      FAKE_LLM_ERROR_RATE: "0.2"
+    volumes:
+      - ./:/srv/jobs
+    depends_on:
+      api:
+        condition: service_healthy   # the API creates the database tables at start-up
+    restart: unless-stopped

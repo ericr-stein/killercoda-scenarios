@@ -1,0 +1,108 @@
+{
+  "title": "Code review and debugging: the summary jobs API",
+  "description": "A small Python web API with a background worker has a few problems. Read the code, run the tests, read the logs, and fix what you find.",
+  "details": {
+    "intro": {
+      "text": "intro/text.md",
+      "foreground": "intro/foreground.sh",
+      "background": "setup.sh"
+    },
+    "steps": [
+      {
+        "title": "Find and fix the problems",
+        "text": "step1/text.md",
+        "foreground": "step1/foreground.sh"
+      }
+    ],
+    "finish": {
+      "text": "finish/text.md"
+    },
+    "assets": {
+      "host01": [
+        {
+          "file": "jobs-api/.dockerignore",
+          "target": "/root/jobs-api"
+        },
+        {
+          "file": "jobs-api/Dockerfile",
+          "target": "/root/jobs-api"
+        },
+        {
+          "file": "jobs-api/README.md",
+          "target": "/root/jobs-api"
+        },
+        {
+          "file": "jobs-api/app/__init__.py",
+          "target": "/root/jobs-api/app"
+        },
+        {
+          "file": "jobs-api/app/config.py",
+          "target": "/root/jobs-api/app"
+        },
+        {
+          "file": "jobs-api/app/llm.py",
+          "target": "/root/jobs-api/app"
+        },
+        {
+          "file": "jobs-api/app/main.py",
+          "target": "/root/jobs-api/app"
+        },
+        {
+          "file": "jobs-api/app/store.py",
+          "target": "/root/jobs-api/app"
+        },
+        {
+          "file": "jobs-api/app/worker.py",
+          "target": "/root/jobs-api/app"
+        },
+        {
+          "file": "jobs-api/data/.keep",
+          "target": "/root/jobs-api/data"
+        },
+        {
+          "file": "jobs-api/docker-compose.yml",
+          "target": "/root/jobs-api"
+        },
+        {
+          "file": "jobs-api/pytest.ini",
+          "target": "/root/jobs-api"
+        },
+        {
+          "file": "jobs-api/requirements.txt",
+          "target": "/root/jobs-api"
+        },
+        {
+          "file": "jobs-api/scripts/submit-jobs.sh",
+          "target": "/root/jobs-api/scripts",
+          "chmod": "+x"
+        },
+        {
+          "file": "jobs-api/tests/__init__.py",
+          "target": "/root/jobs-api/tests"
+        },
+        {
+          "file": "jobs-api/tests/conftest.py",
+          "target": "/root/jobs-api/tests"
+        },
+        {
+          "file": "jobs-api/tests/test_api.py",
+          "target": "/root/jobs-api/tests"
+        },
+        {
+          "file": "jobs-api/tests/test_store.py",
+          "target": "/root/jobs-api/tests"
+        },
+        {
+          "file": "jobs-api/tests/test_worker.py",
+          "target": "/root/jobs-api/tests"
+        }
+      ]
+    }
+  },
+  "backend": {
+    "imageid": "ubuntu"
+  },
+  "interface": {
+    "layout": "ide"
+  }
+}
