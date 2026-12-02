@@ -241,4 +241,21 @@ spec:
 YAML
 
 kubectl config set-context --current --namespace="$NS" >/dev/null 2>&1 || true
+
+# Wait for images to pull and initial pod states to settle before signalling ready.
+kubectl -n "$NS" rollout status deploy/redis --timeout=90s >/dev/null 2>&1 || true
+for _ in $(seq 1 45); do
+  api_r=$(kubectl -n "$NS" get pods -l app=api -o jsonpath='{.items[0].status.containerStatuses[0].restartCount}' 2>/dev/null || echo 0)
+  wrk_r=$(kubectl -n "$NS" get pods -l app=worker -o jsonpath='{.items[0].status.containerStatuses[0].restartCount}' 2>/dev/null || echo 0)
+  fe_ph=$(kubectl -n "$NS" get pods -l app=frontend -o jsonpath='{.items[0].status.phase}' 2>/dev/null || echo "")
+  if [ "${api_r:-0}" -ge 1 ] && [ "${wrk_r:-0}" -ge 1 ] && [ "$fe_ph" = "Running" ]; then
+    break
+  fi
+  sleep 2
+done
+# Recover automatically if frontend hit a cold-boot DNS race before CoreDNS saw Service/api.
+fe_logs=$(kubectl -n "$NS" logs deploy/frontend 2>/dev/null || true)
+if [[ "$fe_logs" == *'host not found in upstream "api"'* ]]; then
+  kubectl -n "$NS" rollout restart deploy/frontend >/dev/null 2>&1 || true
+fi
 touch "$DONE_FILE"
