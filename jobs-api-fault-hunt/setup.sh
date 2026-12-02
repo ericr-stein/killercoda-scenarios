@@ -5,12 +5,20 @@ set -uo pipefail
 exec >/tmp/lab-setup.log 2>&1
 # Always release the waiting foreground script, even if the build fails.
 trap 'touch /tmp/.lab-ready' EXIT
-for _ in $(seq 60); do [ -f /root/jobs-api/docker-compose.yml ] && break; sleep 2; done
+for _ in $(seq 60); do
+  if [ -f /root/jobs-api/docker-compose.yml ] && [ -f /root/jobs-api/requirements.txt ] && [ -f /root/jobs-api/tests/test_worker.py ]; then
+    break
+  fi
+  sleep 2
+done
 cd /root/jobs-api || exit 1
 mkdir -p data
 if ! docker compose version >/dev/null 2>&1; then
+  export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq && { apt-get install -y -qq docker-compose-plugin || apt-get install -y -qq docker-compose-v2; }
 fi
-docker compose build -q
+if docker compose build -q; then
+  touch /tmp/.lab-build-ok
+fi
 # Leave the stack as a team member would find it, even if it doesn't come up.
 docker compose up -d || true

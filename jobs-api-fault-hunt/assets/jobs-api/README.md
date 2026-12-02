@@ -25,10 +25,10 @@ Departments send texts to this service. A worker has a language model summarise 
 
 ```
 docker compose up -d --build                         # start API and worker
-docker compose ps                                    # state of the containers
+docker compose ps -a                                 # state of the containers
 docker compose logs -f worker                        # follow the worker's log
 docker compose run --rm --no-deps api python -m pytest -q   # run the tests
-docker compose restart api worker                    # pick up code changes
+docker compose restart api                           # restart a service after code edits
 ./scripts/submit-jobs.sh 12                          # send 12 jobs
 curl -s localhost:8000/v1/stats                      # jobs per status
 ```

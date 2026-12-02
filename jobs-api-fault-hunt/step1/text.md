@@ -18,13 +18,13 @@ First go to the app's folder:
 Useful commands from there:
 
 ```
-docker compose ps
+docker compose ps -a
 docker compose logs api worker
 docker compose run --rm --no-deps api python -m pytest -q
 docker compose up -d
-docker compose restart api worker
+docker compose restart api
 ./scripts/submit-jobs.sh 12
 curl -s localhost:8000/v1/stats
 ```
 
-The code is mounted into the containers. After a change to the code, a restart is enough. After a change to `docker-compose.yml`, run `docker compose up -d`.
+The code is mounted into the containers. After a change to the code, restart the running service (or run `docker compose up -d`). After a change to `docker-compose.yml`, run `docker compose up -d`. After a change to `Dockerfile`, run `docker compose up -d --build`.
