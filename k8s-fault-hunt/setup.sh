@@ -1,15 +1,12 @@
-#!/bin/bash
+#!/bin/sh
 # Deploys the "transcribe" demo app for a troubleshooting exercise.
 # Runs as the background script of the task step, after the warm-up. Needs only kubectl and a kubeconfig.
 # DONE_FILE marks that setup finished (the foreground script waits for it).
-set -euo pipefail
-DONE_FILE="${DONE_FILE:-/tmp/.lab-ready}"
-NS=transcribe
+set -u
+export PATH="${PATH:-}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
-# On Killercoda, wait until the API server answers before applying.
-for _ in $(seq 1 60); do kubectl get --raw /readyz >/dev/null 2>&1 && break; sleep 2; done
-
-kubectl apply -f - <<'YAML'
+apply_manifests() {
+  kubectl apply -f - <<'YAML'
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -239,23 +236,87 @@ spec:
   selector: {app: frontend}
   ports: [{port: 80, targetPort: 80, nodePort: 30080}]
 YAML
+}
 
-kubectl config set-context --current --namespace="$NS" >/dev/null 2>&1 || true
-
-# Wait for images to pull and initial pod states to settle before signalling ready.
-kubectl -n "$NS" rollout status deploy/redis --timeout=90s >/dev/null 2>&1 || true
-for _ in $(seq 1 45); do
-  api_r=$(kubectl -n "$NS" get pods -l app=api -o jsonpath='{.items[0].status.containerStatuses[0].restartCount}' 2>/dev/null || echo 0)
-  wrk_r=$(kubectl -n "$NS" get pods -l app=worker -o jsonpath='{.items[0].status.containerStatuses[0].restartCount}' 2>/dev/null || echo 0)
-  fe_ph=$(kubectl -n "$NS" get pods -l app=frontend -o jsonpath='{.items[0].status.phase}' 2>/dev/null || echo "")
-  if [ "${api_r:-0}" -ge 1 ] && [ "${wrk_r:-0}" -ge 1 ] && [ "$fe_ph" = "Running" ]; then
-    break
+run_setup() {
+  DONE_FILE="${DONE_FILE:-/tmp/.lab-ready}"
+  NS=transcribe
+  if [ -z "${KUBECONFIG:-}" ]; then
+    if [ -f /root/.kube/config ]; then
+      export KUBECONFIG=/root/.kube/config
+    elif [ -f /etc/kubernetes/admin.conf ]; then
+      export KUBECONFIG=/etc/kubernetes/admin.conf
+    fi
   fi
-  sleep 2
-done
-# Recover automatically if frontend hit a cold-boot DNS race before CoreDNS saw Service/api.
-fe_logs=$(kubectl -n "$NS" logs deploy/frontend 2>/dev/null || true)
-if [[ "$fe_logs" == *'host not found in upstream "api"'* ]]; then
-  kubectl -n "$NS" rollout restart deploy/frontend >/dev/null 2>&1 || true
+
+  # Always release the waiting foreground script, even if a step fails.
+  trap '[ -n "${KC_RUNNER_FILE:-}" ] && rm -f "$KC_RUNNER_FILE"; touch "$DONE_FILE"' EXIT
+  rm -f /tmp/.lab-setup-ok
+
+  echo "$(date -u +%FT%TZ) starting transcribe setup"
+  # On Killercoda, wait until the API server answers before applying.
+  for _ in $(seq 1 60); do
+    kubectl get --raw /readyz >/dev/null 2>&1 && break
+    sleep 2
+  done
+
+  applied=0
+  for _ in 1 2 3; do
+    if apply_manifests; then
+      applied=1
+      break
+    fi
+    sleep 3
+  done
+  if [ "$applied" -ne 1 ]; then
+    echo "$(date -u +%FT%TZ) ERROR: kubectl apply failed" >&2
+    return 1
+  fi
+
+  kubectl config set-context --current --namespace="$NS" >/dev/null 2>&1 || true
+  touch /tmp/.lab-setup-ok
+
+  # Wait for images to pull and initial pod states to settle before signalling ready.
+  kubectl -n "$NS" rollout status deploy/redis --timeout=90s >/dev/null 2>&1 || true
+  for _ in $(seq 1 45); do
+    api_r=$(kubectl -n "$NS" get pods -l app=api -o jsonpath='{.items[0].status.containerStatuses[0].restartCount}' 2>/dev/null || echo 0)
+    wrk_r=$(kubectl -n "$NS" get pods -l app=worker -o jsonpath='{.items[0].status.containerStatuses[0].restartCount}' 2>/dev/null || echo 0)
+    fe_ph=$(kubectl -n "$NS" get pods -l app=frontend -o jsonpath='{.items[0].status.phase}' 2>/dev/null || echo "")
+    case "$api_r" in ''|*[!0-9]*) api_r=0 ;; esac
+    case "$wrk_r" in ''|*[!0-9]*) wrk_r=0 ;; esac
+    if [ "$api_r" -ge 1 ] && [ "$wrk_r" -ge 1 ] && [ "$fe_ph" = "Running" ]; then
+      break
+    fi
+    sleep 2
+  done
+
+  # Recover automatically if frontend hit a cold-boot DNS race before CoreDNS saw Service/api.
+  fe_logs=$(kubectl -n "$NS" logs deploy/frontend 2>/dev/null || true)
+  case "$fe_logs" in
+    *'host not found in upstream "api"'*)
+      kubectl -n "$NS" rollout restart deploy/frontend >/dev/null 2>&1 || true
+      ;;
+  esac
+  echo "$(date -u +%FT%TZ) transcribe setup finished"
+}
+
+if [ "${1:-}" = "--sync" ] || [ -n "${DONE_FILE:-}" ]; then
+  run_setup
+elif [ -f "$0" ] && command -v setsid >/dev/null 2>&1; then
+  # Killercoda's step background HTTP request times out after 15s.
+  # Copy to a temp runner and detach into a new session so the HTTP call returns immediately.
+  case "$(dd if="$0" bs=2 count=1 2>/dev/null || true)" in
+    '#!')
+      runner=$(mktemp /tmp/.lab-setup.XXXXXX)
+      if cp "$0" "$runner" 2>/dev/null; then
+        if KC_RUNNER_FILE="$runner" setsid -f sh "$runner" --sync </dev/null >/tmp/lab-setup.log 2>&1; then
+          exit 0
+        fi
+      fi
+      rm -f "$runner"
+      ;;
+  esac
+  ( trap '' HUP; run_setup ) </dev/null >/tmp/lab-setup.log 2>&1 &
+else
+  ( trap '' HUP; run_setup ) </dev/null >/tmp/lab-setup.log 2>&1 &
 fi
-touch "$DONE_FILE"

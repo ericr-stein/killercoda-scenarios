@@ -1,7 +1,8 @@
-#!/bin/bash
+#!/bin/sh
 # Background script of the warm-up: builds and starts the jobs API in /root/jobs-api.
 # The intro's foreground script and the task step wait for /tmp/.lab-ready.
-set -uo pipefail
+set -u
+export PATH="${PATH:-}:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 exec >/tmp/lab-setup.log 2>&1
 # Always release the waiting foreground script, even if the build fails.
 trap 'touch /tmp/.lab-ready' EXIT
